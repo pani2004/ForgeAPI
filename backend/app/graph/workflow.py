@@ -21,8 +21,15 @@ def route_after_clarification(state: AgentState) -> str:
     return "planner"
 
 
+def route_after_generator(state: AgentState) -> str:
+    """Keep generating until every plan step is done, then review."""
+    if state.get("current_step_index", 0) < len(state.get("plan", [])):
+        return "generator"
+    return "review"
+
+
 def route_after_review(state: AgentState) -> str:
-    if state.get("review_passed"):
+    if state.get("review_passed") or state.get("review_exhausted"):
         return "end"
     return "generator"
 
@@ -53,7 +60,14 @@ def build_workflow():
 
     graph.add_edge("human_approval", "planner")
     graph.add_edge("planner", "generator")
-    graph.add_edge("generator", "review")
+    graph.add_conditional_edges(
+        "generator",
+        route_after_generator,
+        {
+            "generator": "generator",
+            "review": "review",
+        },
+    )
 
     graph.add_conditional_edges(
         "review",

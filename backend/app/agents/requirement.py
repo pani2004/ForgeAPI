@@ -1,7 +1,8 @@
 from pydantic import BaseModel, Field
 
-from app.llm.gemini import get_llm
+from app.llm.gemini import invoke_structured
 from app.schemas.state import AgentState
+from app.utils.context import new_boundary, untrusted_notice, wrap
 
 
 class RequirementOutput(BaseModel):
@@ -12,7 +13,8 @@ class RequirementOutput(BaseModel):
     needs_auth: bool
     needs_payment: bool
     missing_info: list[str] = Field(
-        description="Missing technical decisions like framework, database, ORM, docker"
+        default_factory=list,
+        description="Missing technical decisions like framework, database, ORM, docker",
     )
     summary: str
     needs_clarification: bool = Field(
@@ -22,6 +24,8 @@ class RequirementOutput(BaseModel):
 
 REQUIREMENT_PROMPT = """
 You are a senior backend engineer analyzing project requirements.
+
+{notice}
 
 User request:
 {user_prompt}
@@ -39,10 +43,13 @@ set needs_clarification=true and list them in missing_info.
 
 
 async def requirement_agent(state: AgentState) -> dict:
-    llm = get_llm().with_structured_output(RequirementOutput)
-
-    result: RequirementOutput = await llm.ainvoke(
-        REQUIREMENT_PROMPT.format(user_prompt=state["user_prompt"])
+    b = new_boundary()
+    result = await invoke_structured(
+        RequirementOutput,
+        REQUIREMENT_PROMPT.format(
+            notice=untrusted_notice(b),
+            user_prompt=wrap("USER_REQUEST", state["user_prompt"], b),
+        ),
     )
 
     return {
