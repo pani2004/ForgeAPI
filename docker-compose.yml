@@ -1,18 +1,26 @@
+# Production-shaped defaults. `docker compose up` also loads docker-compose.override.yml
+# (dev: live reload). For a production-like run: docker compose -f docker-compose.yml up
 services:
 
   # ── Postgres (LangGraph checkpoint store) ──────────────────────────────────
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.15-alpine
     container_name: langgraph_postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER:     ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB:       ${POSTGRES_DB:-langgraph_memory}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # host-local only
     volumes:
       - pgdata:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1g
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-langgraph_memory}"]
       interval: 5s
@@ -28,21 +36,39 @@ services:
     container_name: langgraph_backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"   # put a reverse proxy in front to expose it
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-langgraph_memory}
+      # The app builds a URL-encoded connection string from these parts,
+      # so passwords containing @ : / ? # % work.
+      DATABASE_URL: ""
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-langgraph_memory}
       GENERATED_PROJECTS_DIR: /app/generated_projects
     volumes:
-      - ./backend/app:/app/app
       - generated_projects:/app/generated_projects
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          pids: 256
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')\""]
       interval: 10s
       timeout: 5s
       retries: 5

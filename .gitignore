@@ -1,2 +1,10 @@
 .env
+.env.*
+!.env.example
 myenv
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+generated_projects/

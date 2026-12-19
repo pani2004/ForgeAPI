@@ -1,41 +1,35 @@
 # ── Stage 1: dependency builder ──────────────────────────────────────────────
-FROM python:3.12-slim AS builder
+FROM python:3.12.16-slim AS builder
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
 
-# System deps needed to compile psycopg binary
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    libpq-dev \
- && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt .
-RUN pip install --upgrade pip && \
-    pip install --prefix=/install --no-cache-dir -r requirements.txt
+RUN pip install --prefix=/install -r requirements.txt
 
 
 # ── Stage 2: runtime image ────────────────────────────────────────────────────
-FROM python:3.12-slim AS runtime
+FROM python:3.12.16-slim AS runtime
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
 
-# Runtime libpq only (no compiler)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
- && rm -rf /var/lib/apt/lists/*
-
-# Copy installed packages from builder
+# psycopg[binary] bundles libpq, so no system packages are needed.
 COPY --from=builder /install /usr/local
 
 # Copy application source
 COPY app/ ./app/
 
-# Non-root user for security
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+# Non-root user for security. The output dir must exist and be owned by appuser
+# before switching users (and before a named volume is first mounted over it).
+RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
+ && mkdir -p /app/generated_projects \
+ && chown -R appuser:appgroup /app/generated_projects
 USER appuser
-
-# Generated projects land here inside the container (mounted as a volume)
-RUN mkdir -p /app/generated_projects
 
 EXPOSE 8000
 

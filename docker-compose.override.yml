@@ -1,0 +1,8 @@
+# Local development overrides, loaded automatically by `docker compose up`.
+# Live-reloads source changes; note a reload interrupts any in-flight workflow run
+# (resume it with POST /api/resume/{thread_id}).
+services:
+  backend:
+    volumes:
+      - ./backend/app:/app/app:ro
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
